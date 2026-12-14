@@ -120,6 +120,8 @@ type SessionConfig = {
   scan_active_sessions_only: boolean;
   sessions: { london: SessionWindow; ny: SessionWindow; tokyo: SessionWindow; sydney: SessionWindow };
   custom_overrides: Record<string, { start: number; end: number } | null>;
+  weekday_filter_enabled?: boolean;
+  enabled_weekdays?: number[];
 };
 type AppSettings = {
   paused: boolean;
@@ -184,6 +186,8 @@ const DEFAULT_SESSION_CONFIG: SessionConfig = {
     sydney: { enabled: true, start: 22, end: 7 },
   },
   custom_overrides: {},
+  weekday_filter_enabled: false,
+  enabled_weekdays: [3, 4, 5],
 };
 
 const DAILY_BUDGET_PER_KEY = 750;
@@ -3431,6 +3435,13 @@ function TradingHoursPanel({
     if (patch === null) delete overrides[dow]; else overrides[dow] = patch;
     updateCfg({ ...cfg, custom_overrides: overrides });
   };
+  const enabledWeekdays = cfg.enabled_weekdays ?? [3, 4, 5];
+  const setWeekday = (day: number, enabled: boolean) => {
+    const next = enabled
+      ? Array.from(new Set([...enabledWeekdays, day])).sort((a, b) => a - b)
+      : enabledWeekdays.filter((d) => d !== day);
+    updateCfg({ ...cfg, enabled_weekdays: next });
+  };
 
   return (
     <div className="border border-border rounded bg-card p-4">
@@ -3445,6 +3456,38 @@ function TradingHoursPanel({
           <span className="uppercase tracking-wider">Scan only during active sessions</span>
           <Toggle on={cfg.scan_active_sessions_only} onChange={(v) => updateCfg({ ...cfg, scan_active_sessions_only: v })} />
         </label>
+      </div>
+
+      <div className="mb-4 rounded border border-border/60 p-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-semibold">Weekday Trading Filter</div>
+            <div className="text-xs text-muted-foreground mt-1">
+              Off keeps the current weekday schedule unchanged. When enabled, only selected days scan and trade, within the existing start and shutoff times.
+            </div>
+          </div>
+          <Toggle on={!!cfg.weekday_filter_enabled}
+            onChange={(v) => updateCfg({ ...cfg, weekday_filter_enabled: v, enabled_weekdays: cfg.enabled_weekdays ?? [3, 4, 5] })} />
+        </div>
+        {cfg.weekday_filter_enabled && (
+          <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {[
+              { day: 1, label: "Monday" },
+              { day: 2, label: "Tuesday" },
+              { day: 3, label: "Wednesday" },
+              { day: 4, label: "Thursday" },
+              { day: 5, label: "Friday" },
+            ].map(({ day, label }) => (
+              <label key={day} className="flex items-center gap-2 rounded bg-secondary/50 px-2 py-2 text-xs">
+                <Toggle on={enabledWeekdays.includes(day)} onChange={(v) => setWeekday(day, v)} />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="mt-2 text-[11px] text-muted-foreground">
+          Saturday and Sunday remain blocked by the existing weekend guard.
+        </div>
       </div>
 
       <div className="space-y-1.5">

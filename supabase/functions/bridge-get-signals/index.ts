@@ -31,6 +31,8 @@ type SessionConfig = {
   scan_active_sessions_only: boolean;
   sessions: { london: SessionWindow; ny: SessionWindow; tokyo: SessionWindow; sydney: SessionWindow };
   custom_overrides: Record<string, { start: number; end: number } | null>;
+  weekday_filter_enabled?: boolean;
+  enabled_weekdays?: number[];
 };
 const DEFAULT_SESSION_CONFIG: SessionConfig = {
   scan_active_sessions_only: false,
@@ -60,6 +62,10 @@ function isWithinTradingHours(d: Date, c: any): boolean {
   const h = d.getUTCHours();
   const dow = String(day);
   const cfg: SessionConfig = (c?.session_config as SessionConfig) ?? DEFAULT_SESSION_CONFIG;
+  if (cfg.weekday_filter_enabled) {
+    const selectedDays = Array.isArray(cfg.enabled_weekdays) ? cfg.enabled_weekdays : [3, 4, 5];
+    if (!selectedDays.includes(day)) return false;
+  }
   const override = cfg.custom_overrides?.[dow];
   if (override && typeof override.start === "number" && typeof override.end === "number") {
     return hourInWindow(h, override.start, override.end);
@@ -199,13 +205,22 @@ Deno.serve(async (req) => {
     const freshClaimed: any[] = [];
 
     if (scanningActive) {
+      // When the weekday filter is active, never carry an unclaimed signal
+      // from a disabled day into the next enabled day.
+      const now = new Date();
+      const weekdayStart = new Date(Date.UTC(
+        now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
+      )).toISOString();
+      const candidateCutoff = c?.session_config?.weekday_filter_enabled
+        ? weekdayStart
+        : signalValidityCutoff;
       const { data: candidates } = await supabase
         .from("signals")
         .select("id,pair,direction,order_type,entry,stop_loss,tp2,confidence,rr,setup,notes")
         .in("pair", bridgePairs)
         .eq("metaapi_execution_status", "none")
-        .gte("created_at", signalValidityCutoff)
-.order("created_at", { ascending: false })
+        .gte("created_at", candidateCutoff)
+        .order("created_at", { ascending: false })
         .limit(20);
 
       for (const s of (candidates ?? []) as any[]) {

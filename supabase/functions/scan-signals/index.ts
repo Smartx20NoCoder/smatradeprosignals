@@ -2216,6 +2216,8 @@ type SessionConfig = {
   scan_active_sessions_only: boolean;
   sessions: { london: SessionWindow; ny: SessionWindow; tokyo: SessionWindow; sydney: SessionWindow };
   custom_overrides: Record<string, { start: number; end: number } | null>;
+  weekday_filter_enabled?: boolean;
+  enabled_weekdays?: number[];
 };
 type ActiveSettings = {
   paused: boolean;
@@ -2363,6 +2365,10 @@ function isWithinTradingHours(d: Date, settings: ActiveSettings): boolean {
   const h = d.getUTCHours();
   const dow = String(day); // 0=Sun..6=Sat
   const cfg = settings.session_config ?? DEFAULT_SESSION_CONFIG;
+  if (cfg.weekday_filter_enabled) {
+    const selectedDays = Array.isArray(cfg.enabled_weekdays) ? cfg.enabled_weekdays : [3, 4, 5];
+    if (!selectedDays.includes(day)) return false;
+  }
   const override = cfg.custom_overrides?.[dow];
   if (override && typeof override.start === "number" && typeof override.end === "number") {
     return hourInWindow(h, override.start, override.end);
@@ -3386,8 +3392,8 @@ Deno.serve(async (req) => {
     const settings = await loadSettings(supabase, configuredKeys);
 
     // Pause + trading-hours short-circuit (cron only — manual scans always run).
-    if (source === "cron") {
-      if (settings.paused) {
+    if (source === "cron" || settings.session_config?.weekday_filter_enabled) {
+      if (source === "cron" && settings.paused) {
         const skipResult = { skipped: true, reason: "paused", new_signals: 0, api_calls_used: 0, api_calls_today: 0, errors: [], report: [] };
         await finalize(skipResult, true);
         return new Response(JSON.stringify(skipResult), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
