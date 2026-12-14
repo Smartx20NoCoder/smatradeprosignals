@@ -205,13 +205,22 @@ Deno.serve(async (req) => {
     const freshClaimed: any[] = [];
 
     if (scanningActive) {
+      // When the weekday filter is active, never carry an unclaimed signal
+      // from a disabled day into the next enabled day.
+      const now = new Date();
+      const weekdayStart = new Date(Date.UTC(
+        now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
+      )).toISOString();
+      const candidateCutoff = c?.session_config?.weekday_filter_enabled
+        ? weekdayStart
+        : signalValidityCutoff;
       const { data: candidates } = await supabase
         .from("signals")
         .select("id,pair,direction,order_type,entry,stop_loss,tp2,confidence,rr,setup,notes")
         .in("pair", bridgePairs)
         .eq("metaapi_execution_status", "none")
-        .gte("created_at", signalValidityCutoff)
-.order("created_at", { ascending: false })
+        .gte("created_at", candidateCutoff)
+        .order("created_at", { ascending: false })
         .limit(20);
 
       for (const s of (candidates ?? []) as any[]) {
